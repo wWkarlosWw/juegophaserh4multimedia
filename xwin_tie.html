@@ -1,0 +1,1088 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, user-scalable=no"
+    />
+    <title>Star Wars: Space Battle</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        background: #000;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        overflow: hidden;
+        touch-action: none;
+      }
+      canvas {
+        display: block;
+        image-rendering: pixelated;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      const SFX = {
+        ctx: null,
+        init() {
+          try {
+            this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+          } catch (e) {}
+        },
+        resume() {
+          if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
+        },
+        play(type) {
+          if (!this.ctx) return;
+          try {
+            const ctx = this.ctx,
+              now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            switch (type) {
+              case "laser":
+                osc.type = "square";
+                osc.frequency.setValueAtTime(880, now);
+                osc.frequency.exponentialRampToValueAtTime(220, now + 0.12);
+                gain.gain.setValueAtTime(0.12, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+                osc.start(now);
+                osc.stop(now + 0.12);
+                break;
+              case "explosion":
+                osc.type = "sawtooth";
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.exponentialRampToValueAtTime(30, now + 0.35);
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                osc.start(now);
+                osc.stop(now + 0.35);
+                break;
+              case "hit":
+                osc.type = "triangle";
+                osc.frequency.setValueAtTime(200, now);
+                osc.frequency.exponentialRampToValueAtTime(60, now + 0.1);
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                osc.start(now);
+                osc.stop(now + 0.1);
+                break;
+              case "win":
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(523, now);
+                osc.frequency.setValueAtTime(659, now + 0.15);
+                osc.frequency.setValueAtTime(784, now + 0.3);
+                osc.frequency.setValueAtTime(1047, now + 0.45);
+                gain.gain.setValueAtTime(0.18, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+                osc.start(now);
+                osc.stop(now + 0.6);
+                break;
+              case "lose":
+                osc.type = "sawtooth";
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.exponentialRampToValueAtTime(50, now + 0.7);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+                osc.start(now);
+                osc.stop(now + 0.7);
+                break;
+              case "menu":
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(220, now);
+                osc.frequency.setValueAtTime(330, now + 0.8);
+                osc.frequency.setValueAtTime(440, now + 1.6);
+                gain.gain.setValueAtTime(0.06, now);
+                gain.gain.setValueAtTime(0.04, now + 0.8);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 2.4);
+                osc.start(now);
+                osc.stop(now + 2.4);
+                break;
+            }
+          } catch (e) {}
+        },
+      };
+
+      function generateTexture(scene, key, drawFn, w, h) {
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext("2d");
+        ctx.imageSmoothingEnabled = false;
+        drawFn(ctx, w, h);
+        scene.textures.addCanvas(key, c);
+      }
+
+      function createTextures(scene) {
+        generateTexture(
+          scene,
+          "space",
+          (ctx, w, h) => {
+            ctx.fillStyle = "#050510";
+            ctx.fillRect(0, 0, w, h);
+            for (let i = 0; i < 150; i++) {
+              const s = Math.random() * 2.5 + 0.5;
+              ctx.fillStyle = `rgba(255,255,255,${Math.random() * 0.8 + 0.2})`;
+              ctx.fillRect(Math.random() * w, Math.random() * h, s, s);
+            }
+          },
+          800,
+          600,
+        );
+
+
+
+        generateTexture(
+          scene,
+          "asteroid",
+          (ctx, w, h) => {
+            const p = w / 12;
+            ctx.fillStyle = "#5a4d41";
+            ctx.fillRect(2 * p, 1 * p, 8 * p, 2 * p);
+            ctx.fillRect(1 * p, 3 * p, 10 * p, 6 * p);
+            ctx.fillRect(2 * p, 9 * p, 8 * p, 2 * p);
+            ctx.fillStyle = "#3c332a";
+            ctx.fillRect(4 * p, 3 * p, 2 * p, 2 * p);
+            ctx.fillRect(7 * p, 6 * p, 2 * p, 2 * p);
+          },
+          12,
+          12,
+        );
+
+        generateTexture(
+          scene,
+          "laserGreen",
+          (ctx, w, h) => {
+            ctx.fillStyle = "#00ff00";
+            ctx.fillRect(1, 0, 3, 12);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(2, 1, 1, 4);
+          },
+          6,
+          12,
+        );
+
+        generateTexture(
+          scene,
+          "laserRed",
+          (ctx, w, h) => {
+            ctx.fillStyle = "#ff0000";
+            ctx.fillRect(1, 0, 3, 12);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(2, 7, 1, 4);
+          },
+          6,
+          12,
+        );
+
+        generateTexture(
+          scene,
+          "deathstar",
+          (ctx, w, h) => {
+            ctx.fillStyle = "#6b7280";
+            ctx.beginPath();
+            ctx.arc(w / 2, h / 2, w / 2 - 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#4b5563";
+            ctx.fillRect(6, h / 2 - 2, w - 12, 4);
+            ctx.fillStyle = "#374151";
+            ctx.beginPath();
+            ctx.arc(w / 2 + 6, h / 2 - 5, 12, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#1f2937";
+            ctx.beginPath();
+            ctx.arc(w / 2 + 6, h / 2 - 5, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#4b5563";
+            ctx.beginPath();
+            ctx.arc(w / 2 - 22, h / 2 + 12, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(w / 2 + 28, h / 2 + 18, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(w / 2 - 12, h / 2 - 22, 6, 0, Math.PI * 2);
+            ctx.fill();
+          },
+          80,
+          80,
+        );
+
+        generateTexture(
+          scene,
+          "explosion",
+          (ctx, w, h) => {
+            ctx.fillStyle = "#ff6600";
+            ctx.fillRect(w / 2 - 2, 0, 4, h);
+            ctx.fillRect(0, h / 2 - 2, w, 4);
+            ctx.fillStyle = "#ffcc00";
+            ctx.fillRect(w / 2 - 1, h / 2 - 4, 2, 8);
+            ctx.fillRect(w / 2 - 4, h / 2 - 1, 8, 2);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(w / 2 - 1, h / 2 - 1, 2, 2);
+          },
+          16,
+          16,
+        );
+      }
+
+      // ─────────────────────────────────────────
+      class BootScene extends Phaser.Scene {
+        constructor() {
+          super("Boot");
+        }
+        preload() {
+          const w = this.cameras.main.width;
+          const h = this.cameras.main.height;
+          const bar = this.add.graphics();
+          this.load.on("progress", (v) => {
+            bar.clear();
+            bar.fillStyle(0x00ff00, 1);
+            bar.fillRect(w / 2 - 150, h / 2 - 10, 300 * v, 20);
+          });
+          this.add
+            .text(w / 2, h / 2 - 40, "CARGANDO...", {
+              fontSize: "20px",
+              fontFamily: "Courier New",
+              color: "#ffffff",
+            })
+            .setOrigin(0.5);
+          this.load.image("menuBg", "img1.png");
+          this.load.image("xwind", "xwind.png");
+          this.load.image("Tie", "Tie.png");
+        }
+        create() {
+          createTextures(this);
+          SFX.init();
+          this.scene.start("Menu");
+        }
+      }
+
+      // ─────────────────────────────────────────
+      class MenuScene extends Phaser.Scene {
+        constructor() {
+          super("Menu");
+        }
+        create() {
+          const { width: w, height: h } = this.cameras.main;
+          this.add.image(w / 2, h / 2, "menuBg").setDisplaySize(w, h);
+          this.add.rectangle(w / 2, h / 2, w, h, 0x000000, 0.35);
+
+          const title = this.add
+            .text(w / 2, 80, "STAR WARS", {
+              fontSize: "56px",
+              fontFamily: "Impact, Arial Black",
+              color: "#ffe81f",
+              stroke: "#000",
+              strokeThickness: 8,
+            })
+            .setOrigin(0.5)
+            .setAlpha(0);
+
+          const subtitle = this.add
+            .text(w / 2, 145, "SPACE BATTLE", {
+              fontSize: "26px",
+              fontFamily: "Courier New",
+              color: "#ffffff",
+              stroke: "#000",
+              strokeThickness: 4,
+            })
+            .setOrigin(0.5)
+            .setAlpha(0);
+
+          this.tweens.add({
+            targets: title,
+            alpha: 1,
+            y: 70,
+            duration: 1000,
+            ease: "Power2",
+          });
+          this.tweens.add({
+            targets: subtitle,
+            alpha: 1,
+            duration: 1200,
+            delay: 400,
+          });
+
+          const opt1 = this.add
+            .text(w / 2, 270, "> 1 JUGADOR <", {
+              fontSize: "26px",
+              fontFamily: "Courier New",
+              color: "#00ff00",
+            })
+            .setOrigin(0.5)
+            .setInteractive({ useHandCursor: true });
+
+          const opt2 = this.add
+            .text(w / 2, 320, "  2 JUGADORES  ", {
+              fontSize: "26px",
+              fontFamily: "Courier New",
+              color: "#666666",
+            })
+            .setOrigin(0.5)
+            .setInteractive({ useHandCursor: true });
+
+          this.add
+            .text(w / 2, 400, "J1: FLECHAS + ESPACIO", {
+              fontSize: "14px",
+              fontFamily: "Courier New",
+              color: "#aaaaaa",
+            })
+            .setOrigin(0.5);
+
+          this.add
+            .text(w / 2, 425, "J2: WASD + F  (solo 2 jugadores)", {
+              fontSize: "14px",
+              fontFamily: "Courier New",
+              color: "#777777",
+            })
+            .setOrigin(0.5);
+
+          this.add
+            .text(w / 2, 465, "OBJETIVO: DESTRUIR LA ESTRELLA DE LA MUERTE", {
+              fontSize: "13px",
+              fontFamily: "Courier New",
+              color: "#ff4444",
+            })
+            .setOrigin(0.5);
+
+          this.tweens.add({
+            targets: [opt1, opt2],
+            alpha: 0.5,
+            yoyo: true,
+            duration: 700,
+            loop: -1,
+          });
+
+          let selected = 1;
+          const highlight = (n) => {
+            selected = n;
+            if (n === 1) {
+              opt1.setColor("#00ff00").setText("> 1 JUGADOR <");
+              opt2.setColor("#666666").setText("  2 JUGADORES  ");
+            } else {
+              opt1.setColor("#666666").setText("  1 JUGADOR  ");
+              opt2.setColor("#00ff00").setText("> 2 JUGADORES <");
+            }
+          };
+
+          const startGame = (mode) => {
+            SFX.resume();
+            SFX.play("laser");
+            this.cameras.main.fadeOut(400, 0, 0, 0);
+            this.time.delayedCall(400, () =>
+              this.scene.start("Game", { mode }),
+            );
+          };
+
+          opt1.on("pointerdown", () => startGame(1));
+          opt2.on("pointerdown", () => startGame(2));
+          this.input.keyboard.on("keydown-ONE", () => startGame(1));
+          this.input.keyboard.on("keydown-TWO", () => startGame(2));
+          this.input.keyboard.on("keydown-SPACE", () => startGame(selected));
+          this.input.keyboard.on("keydown-UP", () => highlight(1));
+          this.input.keyboard.on("keydown-DOWN", () => highlight(2));
+          this.input.keyboard.on("keydown-W", () => highlight(1));
+          this.input.keyboard.on("keydown-S", () => highlight(2));
+
+          this.cameras.main.fadeIn(500);
+          SFX.play("menu");
+        }
+      }
+
+      // ─────────────────────────────────────────
+      class GameScene extends Phaser.Scene {
+        constructor() {
+          super("Game");
+        }
+
+        init(data) {
+          this.mode = data.mode || 1;
+          this.distance = 0;
+          this.gameOver = false; // FIX: flag maestro, se setea INMEDIATAMENTE
+          this.xwingHP = 150;
+          this.tieHP = 80;
+          this.deathStarHP = 15;
+          this.deathStarSpawned = false;
+          this.deathStarDestroyed = false;
+          this.lastShot = 0;
+          this.tieLastShot = 0;
+          this.shootCD = 300;
+        }
+
+        create() {
+          const { width: w, height: h } = this.cameras.main;
+
+          this.bg = this.add.tileSprite(w / 2, h / 2, w, h, "space");
+
+          // Estrella de la muerte
+          this.deathStar = this.physics.add.sprite(w / 2, -120, "deathstar");
+          this.deathStar.setVisible(false);
+          this.deathStar.body.allowGravity = false;
+          this.deathStar.setImmovable(true);
+          this.deathStar.setDepth(5);
+
+          // Naves
+          this.xwing = this.physics.add.sprite(w / 2, h - 120, "xwind");
+          this.xwing.setCollideWorldBounds(true);
+          this.xwing.setScale(0.07);
+          this.xwing.body.setSize(60, 60);
+          this.xwing.setDepth(10);
+
+          this.tie = this.physics.add.sprite(w / 2, 60, "Tie");
+          this.tie.setCollideWorldBounds(true);
+          this.tie.setScale(0.13);
+          this.tie.body.setSize(60, 50);
+          this.tie.setDepth(10);
+
+          // Grupos de objetos
+          this.asteroids = this.physics.add.group();
+          this.xwingLasers = this.physics.add.group();
+          this.tieLasers = this.physics.add.group();
+
+          // Timers
+          this.time.addEvent({
+            delay: 1400,
+            callback: this.spawnAsteroid,
+            callbackScope: this,
+            loop: true,
+          });
+          this.time.addEvent({
+            delay: 100,
+            callback: this.checkDeathStarSpawn,
+            callbackScope: this,
+            loop: true,
+          });
+
+          // Controles
+          this.cursors = this.input.keyboard.createCursorKeys();
+          this.spaceKey = this.input.keyboard.addKey(
+            Phaser.Input.Keyboard.KeyCodes.SPACE,
+          );
+          this.wasd = {
+            up: this.input.keyboard.addKey("W"),
+            down: this.input.keyboard.addKey("S"),
+            left: this.input.keyboard.addKey("A"),
+            right: this.input.keyboard.addKey("D"),
+            fire: this.input.keyboard.addKey("F"),
+          };
+
+          // UI
+          this.uiGraphics = this.add.graphics().setDepth(100);
+          this.uiDistance = this.add
+            .text(w - 16, 16, "DISTANCIA: 0m", {
+              fontSize: "15px",
+              fontFamily: "Courier New",
+              color: "#ffffff",
+            })
+            .setOrigin(1, 0)
+            .setDepth(100);
+
+          this.uiDSLabel = this.add
+            .text(w / 2, 16, "", {
+              fontSize: "14px",
+              fontFamily: "Courier New",
+              color: "#ff6666",
+            })
+            .setOrigin(0.5, 0)
+            .setDepth(100);
+
+          this.uiXWingLabel = this.add
+            .text(16, 20, "X-WING", {
+              fontSize: "12px",
+              fontFamily: "Courier New",
+              color: "#00ff00",
+            })
+            .setDepth(100);
+
+          this.uiTieLabel = this.add
+            .text(16, 46, "TIE", {
+              fontSize: "12px",
+              fontFamily: "Courier New",
+              color: "#ff4444",
+            })
+            .setDepth(100)
+            .setVisible(this.mode === 2);
+
+          this.drawUI();
+
+          // ── Colisiones ──────────────────────────────────────────────────────
+          // Asteroides vs naves
+          this.physics.add.collider(
+            this.xwing,
+            this.asteroids,
+            this.hitAsteroid,
+            null,
+            this,
+          );
+          this.physics.add.collider(
+            this.tie,
+            this.asteroids,
+            this.hitAsteroidTIE,
+            null,
+            this,
+          );
+
+          // Contacto TIE ↔ X-Wing (solo modo 1j)
+          this.physics.add.overlap(
+            this.tie,
+            this.xwing,
+            this.tieCatches,
+            null,
+            this,
+          );
+
+          this.physics.add.overlap(
+            this.xwingLasers,
+            this.asteroids,
+            this.laserHitAsteroid,
+            this._laserActive,
+            this,
+          );
+          this.physics.add.overlap(
+            this.xwingLasers,
+            this.deathStar,
+            this.laserHitDS,
+            this._laserActive,
+            this,
+          );
+
+          // Solo en modo 2 jugadores: las naves se disparan entre sí
+          if (this.mode === 2) {
+            this.physics.add.overlap(
+              this.xwingLasers,
+              this.tie,
+              this.laserHitTIE,
+              this._laserAndTargetActive,
+              this,
+            );
+            this.physics.add.overlap(
+              this.tieLasers,
+              this.xwing,
+              this.laserHitXWing,
+              this._laserAndTargetActive,
+              this,
+            );
+          }
+
+          // Controles táctiles
+          this.input.on("pointerdown", (p) => {
+            SFX.resume();
+            if (!this.gameOver) this.shootXWing();
+          });
+          this.input.on("pointermove", (p) => {
+            if (this.gameOver) return;
+            this.xwing.setVelocityX(
+              (Phaser.Math.Clamp(p.x, 30, w - 30) - this.xwing.x) * 4,
+            );
+            this.xwing.setVelocityY(
+              (Phaser.Math.Clamp(p.y, h * 0.3, h - 30) - this.xwing.y) * 4,
+            );
+          });
+
+          this.cameras.main.fadeIn(300);
+        }
+
+        // ── Process callbacks (FIX principal) ───────────────────────────────────
+        // Phaser llama esto ANTES del overlap callback; si retorna false, no dispara el callback
+        _laserActive(laser, _target) {
+          return laser.active;
+        }
+
+        _laserAndTargetActive(laser, target) {
+          return laser.active && target.active;
+        }
+
+        // ── Spawn ────────────────────────────────────────────────────────────────
+        checkDeathStarSpawn() {
+          if (!this.deathStarSpawned && this.distance >= 1200) {
+            this.deathStarSpawned = true;
+            const w = this.cameras.main.width;
+            this.deathStar.setVisible(true);
+            this.deathStar.setPosition(Phaser.Math.Between(150, w - 150), -120);
+            this.deathStar.setVelocityY(12);
+            SFX.play("explosion");
+            this.uiDSLabel.setText("¡ESTRELLA DE LA MUERTE DETECTADA!");
+            this.tweens.add({
+              targets: this.uiDSLabel,
+              alpha: 0,
+              duration: 3000,
+              delay: 2000,
+            });
+          }
+        }
+
+        spawnAsteroid() {
+          if (this.gameOver) return;
+          const w = this.cameras.main.width;
+          const a = this.asteroids.create(
+            Phaser.Math.Between(40, w - 40),
+            -30,
+            "asteroid",
+          );
+          a.setScale(2.5);
+          a.setVelocityY(Phaser.Math.Between(150, 300));
+          a.setAngularVelocity(Phaser.Math.Between(-150, 150));
+          a.setCircle(15);
+          a.setDepth(8);
+        }
+
+        // ── Disparo ──────────────────────────────────────────────────────────────
+        shootXWing() {
+          if (this.gameOver) return;
+          const now = this.time.now;
+          if (now - this.lastShot < this.shootCD) return;
+          this.lastShot = now;
+          const l = this.xwingLasers.create(
+            this.xwing.x,
+            this.xwing.y - 24,
+            "laserGreen",
+          );
+          l.setScale(2.5);
+          l.setVelocityY(-500);
+          l.setDepth(15);
+          l.body.allowGravity = false;
+          SFX.play("laser");
+        }
+
+        shootTIE() {
+          if (this.gameOver) return;
+          const now = this.time.now;
+          if (now - this.tieLastShot < this.shootCD) return;
+          this.tieLastShot = now;
+          const l = this.tieLasers.create(
+            this.tie.x,
+            this.tie.y + 24,
+            "laserRed",
+          );
+          l.setScale(2.5);
+          l.setVelocityY(400);
+          l.setDepth(15);
+          l.body.allowGravity = false;
+          SFX.play("laser");
+        }
+
+        // ── Explosión visual (helper) ─────────────────────────────────────────────
+        spawnExplosion(x, y) {
+          const exp = this.add
+            .sprite(x, y, "explosion")
+            .setDepth(20)
+            .setScale(3);
+          this.tweens.add({
+            targets: exp,
+            alpha: 0,
+            scale: 6,
+            duration: 350,
+            ease: "Power2",
+            onComplete: () => exp.destroy(),
+          });
+        }
+
+        // ── Handlers de colisión ─────────────────────────────────────────────────
+
+        // X-Wing golpeado por asteroide
+        hitAsteroid(xwing, asteroid) {
+          if (this.gameOver) return;
+          this.spawnExplosion(asteroid.x, asteroid.y);
+          asteroid.destroy();
+          this.xwingHP = Math.max(0, this.xwingHP - 8);
+          this.cameras.main.shake(100, 0.01);
+          SFX.play("hit");
+          this.drawUI();
+          this.xwing.setVelocityY(150);
+          if (this.xwingHP <= 0) this.endGame(false, "X-WING DESTRUIDO");
+        }
+
+        // TIE golpeado por asteroide
+        hitAsteroidTIE(tie, asteroid) {
+          if (this.gameOver) return;
+          this.spawnExplosion(asteroid.x, asteroid.y);
+          asteroid.destroy();
+          tie.setVelocityY(120);
+          if (this.mode === 2) {
+            this.tieHP = Math.max(0, this.tieHP - 8);
+            this.drawUI();
+            SFX.play("hit");
+            if (this.tieHP <= 0)
+              this.endGame(true, "¡TIE DESTRUIDO POR ASTEROIDE!");
+          }
+        }
+
+        // Láser verde (X-Wing) destruye asteroide
+        laserHitAsteroid(laser, asteroid) {
+          // processCallback ya garantiza laser.active; aun así verificamos gameOver
+          if (this.gameOver) return;
+          this.spawnExplosion(asteroid.x, asteroid.y);
+          laser.destroy();
+          asteroid.destroy();
+          SFX.play("explosion");
+        }
+
+        // FIX principal: Láser verde (X-Wing) golpea al TIE
+        laserHitTIE(laser, tie) {
+          // processCallback ya garantiza ambos activos; doble-check defensivo
+          if (this.gameOver) return;
+          if (!laser.active) return;
+
+          laser.destroy(); // Inutiliza el láser INMEDIATAMENTE (evita re-entrada)
+
+          this.tieHP = Math.max(0, this.tieHP - 10);
+          this.drawUI();
+          SFX.play("hit");
+
+          // Flash de daño
+          tie.setTint(0xff4444);
+          this.time.delayedCall(100, () => {
+            if (tie && tie.active) tie.clearTint();
+          });
+
+          if (this.tieHP <= 0) {
+            // FIX Bug 3: funciona tanto en modo 1 como modo 2
+            this.spawnExplosion(tie.x, tie.y);
+            this.endGame(
+              true,
+              this.mode === 2 ? "¡TIE DESTRUIDO!" : "¡TIE ENEMIGO DESTRUIDO!",
+            );
+          }
+        }
+
+        // FIX principal: Láser rojo (TIE) golpea al X-Wing
+        laserHitXWing(laser, xwing) {
+          if (this.gameOver) return;
+          if (!laser.active) return;
+
+          laser.destroy(); // Inutiliza el láser INMEDIATAMENTE
+
+          this.xwingHP = Math.max(0, this.xwingHP - 5);
+          this.cameras.main.shake(80, 0.01);
+          SFX.play("hit");
+          this.drawUI();
+
+          // Flash de daño
+          xwing.setTint(0xff4444);
+          this.time.delayedCall(100, () => {
+            if (xwing && xwing.active) xwing.clearTint();
+          });
+
+          if (this.xwingHP <= 0) {
+            this.spawnExplosion(xwing.x, xwing.y);
+            this.endGame(false, "X-WING DESTRUIDO");
+          }
+        }
+
+        // Láser verde golpea Estrella de la Muerte
+        laserHitDS(laser, ds) {
+          if (this.gameOver) return;
+          if (!laser.active) return;
+
+          laser.destroy();
+
+          this.deathStarHP--;
+          SFX.play("hit");
+
+          ds.setTint(0xff0000);
+          this.time.delayedCall(80, () => {
+            if (ds && ds.active) ds.clearTint();
+          });
+
+          this.uiDSLabel.setText(
+            `ESTRELLA DE LA MUERTE: ${this.deathStarHP}/15`,
+          );
+          this.uiDSLabel.setAlpha(1);
+          this.drawUI();
+
+          if (this.deathStarHP <= 0) {
+            this.deathStarDestroyed = true;
+            this.spawnExplosion(ds.x, ds.y);
+            this.endGame(true, "¡ESTRELLA DE LA MUERTE DESTRUIDA!");
+          }
+        }
+
+        // TIE captura al X-Wing (modo 1j)
+        tieCatches(tie, xwing) {
+          if (this.gameOver) return;
+          if (this.mode === 1) this.endGame(false, "EL TIE TE HA CAPTURADO");
+        }
+
+        // ── UI ────────────────────────────────────────────────────────────────────
+        drawUI() {
+          const g = this.uiGraphics;
+          g.clear();
+          const x = 16,
+            y1 = 36;
+
+          // Barra X-Wing
+          g.fillStyle(0x333333, 0.8);
+          g.fillRect(x, y1, 160, 18);
+          g.fillStyle(this.xwingHP > 50 ? 0x00ff00 : 0xff6600, 1);
+          g.fillRect(x + 2, y1 + 2, 156 * (this.xwingHP / 150), 14);
+          g.lineStyle(1, 0xffffff, 0.5);
+          g.strokeRect(x, y1, 160, 18);
+
+          // Barra TIE (modo 2)
+          if (this.mode === 2) {
+            const y2 = 62;
+            g.fillStyle(0x333333, 0.8);
+            g.fillRect(x, y2, 160, 18);
+            g.fillStyle(0xff4444, 1);
+            g.fillRect(x + 2, y2 + 2, 156 * (this.tieHP / 80), 14);
+            g.lineStyle(1, 0xffffff, 0.5);
+            g.strokeRect(x, y2, 160, 18);
+          }
+
+          // Barra Estrella de la Muerte
+          if (this.deathStarSpawned && !this.deathStarDestroyed) {
+            const w = this.cameras.main.width;
+            const y3 = 36;
+            g.fillStyle(0x333333, 0.8);
+            g.fillRect(w / 2 - 100, y3, 200, 14);
+            g.fillStyle(0xff4444, 1);
+            g.fillRect(w / 2 - 98, y3 + 2, 196 * (this.deathStarHP / 15), 10);
+            g.lineStyle(1, 0xffffff, 0.5);
+            g.strokeRect(w / 2 - 100, y3, 200, 14);
+          }
+        }
+
+        // ── FIX endGame: sin physics.pause() para no cortar tweens/fade ──────────
+        endGame(won, message) {
+          if (this.gameOver) return; // FIX: única línea de entrada, se setea YA
+          this.gameOver = true;
+
+          // Efectos inmediatos
+          if (won) {
+            SFX.play("win");
+            this.cameras.main.flash(500, 0, 255, 0);
+          } else {
+            SFX.play("lose");
+            this.cameras.main.flash(500, 255, 0, 0);
+          }
+
+          // FIX: En lugar de physics.pause() (que congela todo),
+          //      simplemente detenemos velocidades de las naves principales
+          this.xwing.setVelocity(0, 0);
+          this.tie.setVelocity(0, 0);
+          this.xwing.body.enable = false;
+          this.tie.body.enable = false;
+
+          // Transición al GameOver con fade suave
+          this.cameras.main.fadeOut(600, 0, 0, 0);
+          this.time.delayedCall(700, () => {
+            this.scene.start("GameOver", { won, message, mode: this.mode });
+          });
+        }
+
+        // ── Loop principal ────────────────────────────────────────────────────────
+        update() {
+          if (this.gameOver) return;
+
+          const w = this.cameras.main.width;
+          this.bg.tilePositionY -= 2;
+          this.distance += 0.5;
+          this.uiDistance.setText(
+            "DISTANCIA: " + Math.floor(this.distance) + "m",
+          );
+
+          // Movimiento X-Wing
+          this.xwing.setVelocityX(0);
+          this.xwing.setVelocityY(0);
+          if (this.cursors.left.isDown) this.xwing.setVelocityX(-300);
+          else if (this.cursors.right.isDown) this.xwing.setVelocityX(300);
+          if (this.cursors.up.isDown) this.xwing.setVelocityY(-250);
+          else if (this.cursors.down.isDown) this.xwing.setVelocityY(250);
+          if (this.spaceKey.isDown) this.shootXWing();
+
+          // Movimiento TIE
+          if (this.mode === 2) {
+            this.tie.setVelocityX(0);
+            this.tie.setVelocityY(0);
+            if (this.wasd.left.isDown) this.tie.setVelocityX(-300);
+            if (this.wasd.right.isDown) this.tie.setVelocityX(300);
+            if (this.wasd.up.isDown) this.tie.setVelocityY(-250);
+            if (this.wasd.down.isDown) this.tie.setVelocityY(250);
+            if (this.wasd.fire.isDown) this.shootTIE();
+          } else {
+            // IA del TIE (modo 1j): solo sigue al X-Wing, no dispara
+            const dx = this.xwing.x - this.tie.x;
+            const dy = this.xwing.y - this.tie.y;
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d > 80) {
+              this.tie.setVelocityX((dx / d) * 120);
+              this.tie.setVelocityY((dy / d) * 120);
+            } else {
+              this.tie.setVelocityX(0);
+              this.tie.setVelocityY(0);
+            }
+          }
+
+          // Limpieza de objetos fuera de pantalla
+          this.asteroids
+            .getChildren()
+            .slice()
+            .forEach((a) => {
+              if (a.active && a.y > 650) a.destroy();
+            });
+          this.xwingLasers
+            .getChildren()
+            .slice()
+            .forEach((l) => {
+              if (l.active && l.y < -20) l.destroy();
+            });
+          this.tieLasers
+            .getChildren()
+            .slice()
+            .forEach((l) => {
+              if (l.active && l.y > 650) l.destroy();
+            });
+
+          // Estrella de la muerte escapa
+          if (
+            this.deathStarSpawned &&
+            !this.deathStarDestroyed &&
+            this.deathStar.y > this.cameras.main.height + 20
+          ) {
+            this.endGame(false, "LA ESTRELLA DE LA MUERTE ESCAPÓ");
+          }
+        }
+      }
+
+      // ─────────────────────────────────────────
+      class GameOverScene extends Phaser.Scene {
+        constructor() {
+          super("GameOver");
+        }
+        init(data) {
+          this.won = data.won || false;
+          this.message = data.message || "FIN DEL JUEGO";
+          this.mode = data.mode || 1;
+        }
+        create() {
+          const { width: w, height: h } = this.cameras.main;
+          this.add.rectangle(w / 2, h / 2, w, h, 0x000000);
+
+          for (let i = 0; i < 60; i++) {
+            const s = this.add.rectangle(
+              Math.random() * w,
+              Math.random() * h,
+              1,
+              1,
+              0xffffff,
+              Math.random() * 0.5 + 0.2,
+            );
+            this.tweens.add({
+              targets: s,
+              alpha: 0,
+              duration: Math.random() * 1000 + 500,
+              yoyo: true,
+              repeat: -1,
+            });
+          }
+
+          const color = this.won ? "#00ff00" : "#ff0000";
+          const label = this.won ? "VICTORIA" : "DERROTA";
+
+          const t = this.add
+            .text(w / 2, h / 3, label, {
+              fontSize: "64px",
+              fontFamily: "Impact, Arial Black",
+              color,
+              stroke: "#000",
+              strokeThickness: 8,
+            })
+            .setOrigin(0.5)
+            .setAlpha(0);
+
+          this.tweens.add({
+            targets: t,
+            alpha: 1,
+            scale: { from: 0.3, to: 1 },
+            duration: 800,
+            ease: "Back.easeOut",
+          });
+
+          this.add
+            .text(w / 2, h / 2 + 10, this.message, {
+              fontSize: "20px",
+              fontFamily: "Courier New",
+              color: "#ffffff",
+            })
+            .setOrigin(0.5);
+
+          const rt = this.add
+            .text(w / 2, h * 0.68, "ESPACIO: REINICIAR", {
+              fontSize: "18px",
+              fontFamily: "Courier New",
+              color: "#00ff00",
+            })
+            .setOrigin(0.5);
+
+          this.add
+            .text(w / 2, h * 0.75, "M: VOLVER AL MENU", {
+              fontSize: "14px",
+              fontFamily: "Courier New",
+              color: "#888888",
+            })
+            .setOrigin(0.5);
+
+          this.tweens.add({
+            targets: rt,
+            alpha: 0.3,
+            yoyo: true,
+            duration: 500,
+            loop: -1,
+          });
+
+          this.input.keyboard.once("keydown-SPACE", () => {
+            SFX.resume();
+            this.cameras.main.fadeOut(300, 0, 0, 0);
+            this.time.delayedCall(300, () =>
+              this.scene.start("Game", { mode: this.mode }),
+            );
+          });
+          this.input.keyboard.once("keydown-M", () => {
+            SFX.resume();
+            this.cameras.main.fadeOut(300, 0, 0, 0);
+            this.time.delayedCall(300, () => this.scene.start("Menu"));
+          });
+          this.input.once("pointerdown", () => {
+            SFX.resume();
+            this.cameras.main.fadeOut(300, 0, 0, 0);
+            this.time.delayedCall(300, () =>
+              this.scene.start("Game", { mode: this.mode }),
+            );
+          });
+
+          this.cameras.main.fadeIn(500);
+          if (this.won) SFX.play("win");
+          else SFX.play("lose");
+        }
+      }
+
+      // ─────────────────────────────────────────
+      const config = {
+        type: Phaser.AUTO,
+        width: 800,
+        height: 600,
+        backgroundColor: "#000000",
+        physics: {
+          default: "arcade",
+          arcade: { gravity: { y: 0 }, debug: false },
+        },
+        scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+        scene: [BootScene, MenuScene, GameScene, GameOverScene],
+      };
+
+      const game = new Phaser.Game(config);
+    </script>
+  </body>
+</html>
